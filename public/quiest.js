@@ -1,17 +1,16 @@
 /* quiest.js — onglet « Qui est-ce ? » (1 contre 1). Vit dans son propre Shadow DOM, chargé à la première ouverture de l'onglet.
-   Le serveur (api/quiest.js) connaît les secrets et répond aux questions ; ici on ne fait que l'affichage. */
+   Le serveur (api/quiest.js) garde les secrets (les questions se posent à l oral) ; ici on ne fait que l'affichage. */
 (function () {
   "use strict";
   var API = "/api/quiest", KEY = "quiest_session", POLL_MS = 2000;
   var BASE = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/";
   var TYPE_COL = { normal: "#A8A77A", fire: "#EE8130", water: "#6390F0", grass: "#7AC74C", electric: "#E5B90F", ice: "#6FC7C3", fighting: "#C22E28", poison: "#A33EA1", ground: "#C9A23F", flying: "#8D74E8", psychic: "#F95587", bug: "#8FA015", rock: "#A28F2C", ghost: "#735797", dragon: "#6F35FC", dark: "#705746", steel: "#8E8EAA", fairy: "#D685AD" };
-  var CATS = [["type", "Types"], ["color", "Couleurs"], ["gen", "Génération"], ["misc", "Divers"]];
-  var GEN_LABELS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+    var GEN_LABELS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
 
   var S = {
-    wrap: null, host: null, sess: null, st: null, err: "", busy: false, timer: null, lastKey: "", prevTurn: null,
+    wrap: null, host: null, sess: null, st: null, err: "", busy: false, timer: null, lastKey: "",
     name: "", code: "", gens: [1, 2, 3, 4, 5, 6, 7, 8, 9],
-    ui: { mode: "flip", qopen: false, qcat: "type", pick: null, auto: false, quit: false }, flips: {}
+    ui: { mode: "flip", pick: null, quit: false }, flips: {}
   };
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -85,8 +84,6 @@
       .then(function (st) {
         S.st = st; S.err = "";
         var key = st.seq + "|" + (st.opp ? st.opp.online : "") + "|" + (st.opp ? st.opp.left : "");
-        if (st.turn === "you" && S.prevTurn && S.prevTurn !== "you" && window.toast) { window.toast("À toi de jouer !", { icon: "🕵️", ttl: 2500 }); try { navigator.vibrate && navigator.vibrate(80); } catch (e) {} }
-        S.prevTurn = st.turn;
         if (force || key !== S.lastKey) { S.lastKey = key; loadFlips(); render(); }
       })
       .catch(function (e) {
@@ -98,22 +95,12 @@
   function flipKey() { return "qe_flips_" + S.sess.code + "_" + (S.st ? S.st.rounds : 0); }
   function loadFlips() { try { S.flips = JSON.parse(sessionStorage.getItem(flipKey()) || "{}") || {}; } catch (e) { S.flips = {}; } }
   function saveFlips() { try { sessionStorage.setItem(flipKey(), JSON.stringify(S.flips)); } catch (e) {} }
-  function autoDim(st) {
-    var d = {}, qs = {};
-    st.questions.forEach(function (q) { qs[q.id] = q; });
-    st.log.forEach(function (l) {
-      if (l.by !== "you" || l.kind !== "ask" || !qs[l.qid]) return;
-      var yes = {}; qs[l.qid].yes.forEach(function (i) { yes[i] = 1; });
-      st.board.forEach(function (b) { if (l.ans ? !yes[b.id] : yes[b.id]) d[b.id] = 1; });
-    });
-    return d;
-  }
 
   // ---------- Écrans ----------
   function lobby(c) {
     var card = el("div", "card"); c.appendChild(card);
     card.appendChild(el("h2", "", "🕵️ Qui est-ce ?"));
-    card.appendChild(el("p", "sub", "1 contre 1 : vous avez le même plateau de 24 Pokémon, chacun en cache un. Pose des questions Oui/Non à tour de rôle, élimine les cartes… et devine le Pokémon de l'autre en premier !"));
+    card.appendChild(el("p", "sub", "1 contre 1 : vous avez le même plateau de 24 Pokémon, chacun en cache un. Posez-vous des questions Oui/Non à l'oral (appel, vocal, en vrai…), élimine les cartes… et devine le Pokémon de l'autre en premier !"));
     var pr = profile();
     if (!S.name) S.name = (pr && pr.name) || (function () { try { return localStorage.getItem("qe_name") || ""; } catch (e) { return ""; } })();
     var ni = el("input"); ni.type = "text"; ni.maxLength = 16; ni.placeholder = "Ton pseudo"; ni.value = S.name; ni.oninput = function () { S.name = ni.value; };
@@ -169,16 +156,16 @@
   }
 
   function game(c) {
-    var st = S.st, myTurn = st.turn === "you", done = st.phase === "done", u = S.ui;
+    var st = S.st, myTurn = true, done = st.phase === "done", u = S.ui;
     var byId = {}; st.board.forEach(function (m) { byId[m.id] = m; });
 
     var head = el("div", "card"); c.appendChild(head);
     var vs = el("div", "vs"); head.appendChild(vs);
-    vs.appendChild(playerBox(st.you, myTurn, false));
+    vs.appendChild(playerBox(st.you, false, false));
     vs.appendChild(el("div", "score", st.you.score + " – " + st.opp.score));
-    vs.appendChild(playerBox(st.opp, st.turn === "opp", true));
+    vs.appendChild(playerBox(st.opp, false, true));
     if (!done) {
-      var s = el("div", "status" + (myTurn ? " me" : ""), myTurn ? "🟢 À toi de jouer !" : "⏳ " + st.opp.name + " réfléchit…");
+      var s = el("div", "status", "🗣️ Posez-vous des questions à l'oral !");
       head.appendChild(s);
     }
 
@@ -207,31 +194,12 @@
       var tx = el("div"); sc.appendChild(tx);
       tx.appendChild(el("small", "", "TON POKÉMON SECRET"));
       tx.appendChild(el("b", "", sm ? sm.name : "?"));
-      tx.appendChild(el("small", "", "Ne le dis pas : ton adversaire doit le deviner !"));
+      tx.appendChild(el("small", "", "Réponds honnêtement (Oui/Non) aux questions de ton adversaire."));
 
       var acts = el("div", "acts"); c.appendChild(acts);
-      var ask = btn(u.qopen ? "on" : "", "❓ Question", function () { u.qopen = !u.qopen; u.mode = "flip"; u.pick = null; render(); }); ask.disabled = !myTurn;
-      var gs = btn(u.mode === "guess" ? "on" : "", "🎯 Je devine", function () { u.mode = u.mode === "guess" ? "flip" : "guess"; u.qopen = false; u.pick = null; render(); }); gs.disabled = !myTurn;
-      var au = btn(u.auto ? "on" : "", "🪄 Auto", function () { u.auto = !u.auto; render(); }); au.title = "Grise automatiquement les cartes éliminées par les réponses";
-      acts.appendChild(ask); acts.appendChild(gs); acts.appendChild(au);
+      var gs = btn(u.mode === "guess" ? "on" : "", "🎯 Je devine", function () { u.mode = u.mode === "guess" ? "flip" : "guess"; u.pick = null; render(); });
+      acts.appendChild(gs);
 
-      if (u.qopen && myTurn) {
-        var qp = el("div", "card qpanel"); c.appendChild(qp);
-        qp.appendChild(el("p", "hint", "Choisis une question : la réponse est donnée tout de suite, puis c'est au tour de l'adversaire."));
-        var seg = el("div", "chips"); qp.appendChild(seg);
-        CATS.forEach(function (ct) {
-          if (!st.questions.some(function (q) { return q.cat === ct[0]; })) return;
-          var b = el("button", "chip" + (u.qcat === ct[0] ? " on" : ""), ct[1]); b.type = "button"; b.onclick = function () { u.qcat = ct[0]; render(); }; seg.appendChild(b);
-        });
-        var used = {}; st.log.forEach(function (l) { if (l.by === "you" && l.kind === "ask") used[l.qid] = 1; });
-        var ql = el("div", "qlist"); qp.appendChild(ql);
-        st.questions.filter(function (q) { return q.cat === u.qcat; }).forEach(function (q) {
-          var b = el("button", "q"); b.type = "button"; b.disabled = !!used[q.id] || S.busy;
-          b.appendChild(el("span", "", q.text)); b.appendChild(el("small", "", used[q.id] ? "déjà posée" : q.yes.length + "/" + st.board.length));
-          b.onclick = function () { u.qopen = false; act({ action: "ask", qid: q.id }); };
-          ql.appendChild(b);
-        });
-      }
       if (u.mode === "guess" && myTurn) {
         if (u.pick && byId[u.pick]) {
           var cf = el("div", "conf"); c.appendChild(cf);
@@ -243,7 +211,7 @@
     }
 
     // Plateau
-    var dim = !done && u.auto ? autoDim(st) : {};
+    var dim = {};
     var board = el("div", "board"); c.appendChild(board);
     st.board.forEach(function (m) {
       var cd = el("button", "c"); cd.type = "button"; cd.title = m.name;
@@ -266,13 +234,11 @@
     // Historique
     if (st.log.length) {
       var lc = el("div", "card"); lc.style.marginTop = "12px"; c.appendChild(lc);
-      lc.appendChild(el("h2", "", "📜 Historique")).style.fontSize = "16px";
+      lc.appendChild(el("h2", "", "📜 Devinettes")).style.fontSize = "16px";
       var ul = el("ul", "log"); lc.appendChild(ul);
       st.log.slice().reverse().forEach(function (l) {
         var li = el("li", l.by === "you" ? "me" : "opp");
-        var who = l.by === "you" ? "Toi" : st.opp.name;
-        li.textContent = l.kind === "ask" ? who + " : " + l.text + " → " + (l.ans ? "✅ Oui" : "❌ Non")
-          : who + " a deviné " + l.text + " → " + (l.ok ? "✅ Bravo !" : "❌ Raté");
+        li.textContent = (l.by === "you" ? "Toi" : st.opp.name) + " a deviné " + l.text + " → " + (l.ok ? "✅ Bravo !" : "❌ Raté");
         ul.appendChild(li);
       });
     }
