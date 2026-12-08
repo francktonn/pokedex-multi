@@ -1,7 +1,7 @@
 // Fonction serverless Vercel : « Qui est-ce ? » en 1 contre 1.
 // Deux joueurs partagent le MÊME plateau de 24 Pokémon. Chacun reçoit un Pokémon secret (différent) tiré dans ce plateau.
-// À tour de rôle : poser une question Oui/Non (le serveur répond tout seul, honnêtement) OU tenter de deviner.
-// Bonne réponse = victoire ; mauvaise réponse = défaite. Seul le serveur connaît les secrets (ils ne sont révélés qu'en fin de manche).
+// Les questions Oui/Non se posent À L'ORAL (pas de tour imposé) ; sur le site, n'importe quel joueur peut tenter de deviner à tout moment.
+// Bonne réponse = victoire ; mauvaise réponse = défaite. Le serveur garde les secrets (révélés seulement en fin de manche).
 //
 // Plateau « semblable » : on tire ~40 Pokémon au hasard, puis on bâtit le plateau autour de 4 thèmes aléatoires
 // (2 types, 1 couleur, 1 génération) pour qu'il y ait toujours des familles de Pokémon proches, complété au hasard.
@@ -9,7 +9,6 @@
 //   GET  /api/quiest?code=ABCDE&playerId=...   -> état de la partie vu par ce joueur
 //   POST /api/quiest {action:'create', name, avatar, gens:[1..9]} -> { code, playerId }
 //   POST /api/quiest {action:'join', code, name, avatar}          -> { code, playerId }
-//   POST /api/quiest {action:'ask', code, playerId, qid}          -> { ok, ans }
 //   POST /api/quiest {action:'guess', code, playerId, id}         -> { ok, correct }
 //   POST /api/quiest {action:'rematch' | 'leave', code, playerId}
 const Redis = require('ioredis');
@@ -18,8 +17,6 @@ const TTL = 60 * 60 * 6;
 const BOARD_SIZE = 24, CANDIDATES = 40;
 const META_HASH = 'qe:meta';
 const GENERATION_RANGES = { 1: [1, 151], 2: [152, 251], 3: [252, 386], 4: [387, 493], 5: [494, 649], 6: [650, 721], 7: [722, 809], 8: [810, 905], 9: [906, 1025] };
-const TYPES_FR = { normal: 'Normal', fire: 'Feu', water: 'Eau', electric: 'Électrik', grass: 'Plante', ice: 'Glace', fighting: 'Combat', poison: 'Poison', ground: 'Sol', flying: 'Vol', psychic: 'Psy', bug: 'Insecte', rock: 'Roche', ghost: 'Spectre', dragon: 'Dragon', dark: 'Ténèbres', steel: 'Acier', fairy: 'Fée' };
-const COLORS_FR = { black: ['noire', 'noir'], blue: ['bleue', 'bleu'], brown: ['marron', 'marron'], gray: ['grise', 'gris'], green: ['verte', 'vert'], pink: ['rose', 'rose'], purple: ['violette', 'violet'], red: ['rouge', 'rouge'], white: ['blanche', 'blanc'], yellow: ['jaune', 'jaune'] };
 
 let redisClient = null;
 function getRedis() {
@@ -95,32 +92,15 @@ async function buildBoard(gens) {
   return shuffle([...chosen.values()]);
 }
 
-// Questions pertinentes pour CE plateau (au moins un « oui » et un « non »). `yes` = ids du plateau qui répondent « oui ».
-function buildQuestions(board) {
-  const defs = [];
-  Object.keys(TYPES_FR).forEach(t => defs.push({ id: 'type_' + t, cat: 'type', text: 'Est-il de type ' + TYPES_FR[t] + ' ?', f: m => m.types.includes(t) }));
-  defs.push({ id: 'double', cat: 'type', text: 'A-t-il deux types ?', f: m => m.types.length === 2 });
-  Object.keys(COLORS_FR).forEach(c => defs.push({ id: 'color_' + c, cat: 'color', text: 'Est-il principalement de couleur ' + COLORS_FR[c][0] + ' ?', f: m => m.color === c }));
-  for (let g = 1; g <= 9; g++) defs.push({ id: 'gen_' + g, cat: 'gen', text: 'Vient-il de la génération ' + g + ' ?', f: m => m.gen === g });
-  defs.push({ id: 'leg', cat: 'misc', text: 'Est-il légendaire ou fabuleux ?', f: m => m.leg });
-  defs.push({ id: 'evo', cat: 'misc', text: 'Est-ce une évolution (et non une forme de base) ?', f: m => m.evo });
-  defs.push({ id: 'tall', cat: 'misc', text: 'Mesure-t-il 1 m ou plus ?', f: m => m.h >= 1 });
-  defs.push({ id: 'heavy', cat: 'misc', text: 'Pèse-t-il 50 kg ou plus ?', f: m => m.w >= 50 });
-  defs.push({ id: 'longname', cat: 'misc', text: 'Son nom a-t-il plus de 8 lettres ?', f: m => m.name.length > 8 });
-  return defs.map(d => ({ id: d.id, cat: d.cat, text: d.text, yes: board.filter(d.f).map(m => m.id) }))
-    .filter(q => q.yes.length >= 1 && q.yes.length < board.length);
-}
-
 async function deal(room, gens) {
   room.board = await buildBoard(gens);
-  room.questions = buildQuestions(room.board);
 }
-function startRound(room, firstId) {
+function startRound(room) {
   const ids = room.order;
   const a = pick(room.board).id;
   let b = a; while (b === a) b = pick(room.board).id;
   room.players[ids[0]].secret = a; room.players[ids[1]].secret = b;
-  room.phase = 'play'; room.turn = firstId; room.log = []; room.winner = null; room.reason = ''; room.seq++;
+  room.phase = 'play'; room.log = []; room.winner = null; room.reason = ''; room.seq++;
 }
 
 // ---------- Vue envoyée au client ----------
@@ -135,12 +115,9 @@ function view(room, pid, seen, now) {
     code: room.code, phase: room.phase, rounds: room.rounds, seq: room.seq, now,
     you: { name: me.name, avatar: me.avatar, score: me.score || 0 },
     opp: opp ? { name: opp.name, avatar: opp.avatar, score: opp.score || 0, online: !!seen[oppId] && now - Number(seen[oppId]) < 15000, left: !!opp.left } : null,
-    turn: room.phase === 'play' ? who(room.turn) : null,
-    board: started ? room.board : [], questions: started ? room.questions : [],
+        board: started ? room.board : [],
     secret: started ? me.secret : null, oppSecret: done && opp ? opp.secret : null,
-    log: room.log.map(l => l.kind === 'ask'
-      ? { by: who(l.by), kind: 'ask', qid: l.qid, text: l.text, ans: l.ans }
-      : { by: who(l.by), kind: 'guess', gid: l.gid, text: byId[l.gid] ? byId[l.gid].name : '?', ok: l.ok }),
+    log: room.log.map(l => ({ by: who(l.by), gid: l.gid, text: byId[l.gid] ? byId[l.gid].name : '?', ok: l.ok })),
     winner: done ? who(room.winner) : null, reason: done ? room.reason : ''
   };
 }
@@ -196,7 +173,7 @@ module.exports = async (req, res) => {
       let code = genCode();
       for (let i = 0; i < 5 && (await r.exists(rKey(code))); i++) code = genCode();
       const playerId = 'q_' + Math.random().toString(36).slice(2, 10);
-      const room = { code, phase: 'wait', rounds: 1, seq: 1, gens, order: [playerId], board: [], questions: [], log: [], turn: null, winner: null, reason: '',
+      const room = { code, phase: 'wait', rounds: 1, seq: 1, gens, order: [playerId], board: [], log: [], winner: null, reason: '',
         players: { [playerId]: { name, avatar: cleanAvatar(body.avatar), secret: null, score: 0 } } };
       await deal(room, gens);
       await saveRoom(code, room);
@@ -217,7 +194,7 @@ module.exports = async (req, res) => {
         const playerId = 'q_' + Math.random().toString(36).slice(2, 10);
         room.players[playerId] = { name, avatar: cleanAvatar(body.avatar), secret: null, score: 0 };
         room.order.push(playerId);
-        startRound(room, pick(room.order));
+        startRound(room);
         await saveRoom(code, room);
         return { status: 200, body: { code, playerId } };
       });
@@ -253,30 +230,19 @@ module.exports = async (req, res) => {
         if (room.phase !== 'done') return { status: 409, body: { error: 'Aucune manche terminée' } };
         if (!oppId || room.players[oppId].left) return { status: 409, body: { error: "L'adversaire a quitté la partie" } };
         if (!fresh) return { status: 500, body: { error: 'Plateau indisponible, réessaie' } };
-        room.board = fresh.board; room.questions = fresh.questions; room.rounds++;
-        startRound(room, room.winner === playerId ? oppId : playerId); // le perdant commence
+        room.board = fresh.board; room.rounds++;
+        startRound(room);
         await saveRoom(code, room);
         return { status: 200, body: { ok: true } };
       }
 
-      if (action === 'ask' || action === 'guess') {
+      if (action === 'guess') {
         if (room.phase !== 'play') return { status: 409, body: { error: 'Aucune manche en cours' } };
-        if (room.turn !== playerId) return { status: 409, body: { error: "Ce n'est pas ton tour" } };
         const opp = room.players[oppId];
-        if (action === 'ask') {
-          const q = room.questions.find(x => x.id === (body.qid || '').toString());
-          if (!q) return { status: 400, body: { error: 'Question inconnue' } };
-          if (room.log.some(l => l.kind === 'ask' && l.by === playerId && l.qid === q.id)) return { status: 409, body: { error: 'Tu as déjà posé cette question' } };
-          const ans = q.yes.includes(opp.secret);
-          room.log.push({ kind: 'ask', by: playerId, qid: q.id, text: q.text, ans });
-          room.turn = oppId; room.seq++;
-          await saveRoom(code, room);
-          return { status: 200, body: { ok: true, ans } };
-        }
         const gid = Number(body.id);
         if (!room.board.some(m => m.id === gid)) return { status: 400, body: { error: 'Pokémon hors plateau' } };
         const ok = gid === opp.secret;
-        room.log.push({ kind: 'guess', by: playerId, gid, ok });
+        room.log.push({ by: playerId, gid, ok });
         room.phase = 'done'; room.winner = ok ? playerId : oppId; room.reason = ok ? 'guess' : 'wrong';
         room.players[room.winner].score = (room.players[room.winner].score || 0) + 1; room.seq++;
         await saveRoom(code, room);
