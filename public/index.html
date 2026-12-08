@@ -2292,12 +2292,14 @@
 <nav class="modetabs" id="modeTabs" role="tablist" aria-label="Mode de jeu">
   <button type="button" role="tab" id="tabGroup" class="modetab" aria-selected="false" data-tab="group"><span class="ic">👥</span><span class="lb">Groupe</span></button>
   <button type="button" role="tab" id="tabGuess" class="modetab active" aria-selected="true" data-tab="guess"><span class="ic">🔴</span><span class="lb">Devinette</span></button>
+  <button type="button" role="tab" id="tabQuiEst" class="modetab" aria-selected="false" data-tab="quiest"><span class="ic">🕵️</span><span class="lb">Qui est-ce ?</span></button>
   <button type="button" role="tab" id="tabProfile" class="modetab" aria-selected="false" data-tab="profile"><span class="ic">👤</span><span class="lb">Profil</span></button>
   <button type="button" role="tab" id="tabPlayers" class="modetab" aria-selected="false" data-tab="players"><span class="ic">🧑‍🤝‍🧑</span><span class="lb">Joueurs</span></button>
   <button type="button" role="tab" id="tabAdmin" class="modetab" aria-selected="false" data-tab="admin" style="display:none"><span class="ic">🛠️</span><span class="lb">Créateur</span></button>
 </nav>
 <div id="grpBar" class="grpbar" style="display:none;"></div>
 <div id="groupPane" style="display:none;"><div id="groupHost"></div></div>
+<div id="quiestPane" style="display:none;width:100%;"><div id="quiestHost"></div></div>
 <div id="profilePane" style="display:none;"><div id="profileHost"></div></div>
 <div id="playersPane" style="display:none;width:100%;"><div id="playersHost"></div></div>
 <div id="adminPane" style="display:none;width:100%;"><div id="adminHost"></div></div>
@@ -6556,6 +6558,7 @@
   var TABS = {
     guess:   { btn: "tabGuess" },
     group:   { btn: "tabGroup",   pane: "groupPane",   host: "groupHost",   src: "group.js?v=3",   api: "GroupTab",   label: "group.js" },
+    quiest:  { btn: "tabQuiEst",  pane: "quiestPane",  host: "quiestHost",  src: "quiest.js?v=1",  api: "QuiEstTab",  label: "quiest.js" },
     profile: { btn: "tabProfile", pane: "profilePane", host: "profileHost", src: "profile.js?v=14", api: "ProfileTab", label: "profile.js" },
     players: { btn: "tabPlayers", pane: "playersPane", host: "playersHost", src: "players.js?v=1", api: "PlayersTab", label: "players.js" },
     admin:   { btn: "tabAdmin",   pane: "adminPane",   host: "adminHost",   src: "admin.js?v=1",   api: "AdminTab",   label: "admin.js" }
